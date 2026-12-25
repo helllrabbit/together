@@ -79,7 +79,7 @@ wss.on('connection', (ws) => {
     }
     if (type === 'join-room') {
       if (clientRooms.has(ws)) return fail(ws, 'Вы уже находитесь в комнате');
-      const code = String(message.code || '').trim().toUpperCase();
+      const code = String(message.code || message.payload?.code || '').trim().toUpperCase();
       const room = rooms.get(code);
       if (!room) return fail(ws, 'Комната не найдена', 'ROOM_NOT_FOUND');
       if (room.clients.size >= 2) return fail(ws, 'Комната уже заполнена', 'ROOM_FULL');
@@ -120,3 +120,4 @@ server.listen(port, host, () => {
 
 
 export { server };
+

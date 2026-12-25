@@ -2,8 +2,9 @@
 
 use get_if_addrs::get_if_addrs;
 use serde::Serialize;
+use serde_json::Value;
 use std::io::{BufRead, BufReader, Write};
-use std::net::{IpAddr, Ipv4Addr, SocketAddr, TcpListener, TcpStream};
+use std::net::{IpAddr, Ipv4Addr, Shutdown, SocketAddr, TcpListener, TcpStream};
 use std::str::FromStr;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
@@ -12,11 +13,13 @@ use std::time::Duration;
 use tauri::Emitter;
 
 const ROOM_PORT: u16 = 41_987;
+type SharedStream = Arc<Mutex<TcpStream>>;
 
 #[derive(Default)]
 struct AppState {
     room: Mutex<Option<RoomRuntime>>,
     participants: Arc<Mutex<Vec<Participant>>>,
+    connection: Arc<Mutex<Option<SharedStream>>>,
 }
 
 struct RoomRuntime {
@@ -79,6 +82,78 @@ fn emit_event(
     );
 }
 
+fn install_connection(
+    app: &tauri::AppHandle,
+    stream: TcpStream,
+    connection: &Arc<Mutex<Option<SharedStream>>>,
+    participants: Option<Arc<Mutex<Vec<Participant>>>>,
+    peer_id: Option<String>,
+) -> Result<(), String> {
+    stream
+        .set_nodelay(true)
+        .map_err(|error| format!("Не удалось настроить медиаканал: {}", error))?;
+    let reader_stream = stream
+        .try_clone()
+        .map_err(|error| format!("Не удалось открыть канал сигналов: {}", error))?;
+    let shared = Arc::new(Mutex::new(stream));
+    *connection
+        .lock()
+        .map_err(|_| "Не удалось сохранить медиаканал".to_string())? = Some(shared);
+
+    let app_for_reader = app.clone();
+    let participants_for_reader = participants;
+    thread::spawn(move || {
+        let mut reader = BufReader::new(reader_stream);
+        loop {
+            let mut line = String::new();
+            match reader.read_line(&mut line) {
+                Ok(0) | Err(_) => break,
+                Ok(_) => {}
+            }
+            let line = line.trim();
+            if let Some(payload) = line.strip_prefix("SIGNAL ") {
+                if let Ok(value) = serde_json::from_str::<Value>(payload) {
+                    let _ = app_for_reader.emit("room-signal", value);
+                }
+            } else if line == "BYE" {
+                break;
+            }
+        }
+        if let (Some(list), Some(peer)) = (participants_for_reader, peer_id) {
+            if let Ok(mut list) = list.lock() {
+                list.retain(|item| item.peer != peer);
+            }
+        }
+        emit_event(
+            &app_for_reader,
+            "peer-left",
+            "Медиаканал участника закрыт",
+            None,
+        );
+    });
+    Ok(())
+}
+
+#[tauri::command]
+fn signal_send(message: String, state: tauri::State<'_, AppState>) -> Result<(), String> {
+    let connection = state
+        .connection
+        .lock()
+        .map_err(|_| "Не удалось получить медиаканал".to_string())?
+        .clone()
+        .ok_or_else(|| "Участник ещё не подключён".to_string())?;
+    let mut stream = connection
+        .lock()
+        .map_err(|_| "Не удалось открыть медиаканал".to_string())?;
+    stream
+        .write_all(format!("SIGNAL {}\n", message.trim()).as_bytes())
+        .map_err(|error| format!("Не удалось передать сигнал: {}", error))?;
+    stream
+        .flush()
+        .map_err(|error| format!("Не удалось отправить сигнал: {}", error))?;
+    Ok(())
+}
+
 #[tauri::command]
 fn radmin_info() -> RadminInfo {
     RadminInfo {
@@ -127,6 +202,7 @@ fn create_room(
     let room_code = ip.to_string();
     let app_for_thread = app.clone();
     let participants_for_thread = Arc::clone(&state.participants);
+    let connection_for_thread = Arc::clone(&state.connection);
 
     thread::spawn(move || {
         emit_event(
@@ -142,6 +218,7 @@ fn create_room(
                     let app_for_peer = app_for_thread.clone();
                     let room_name_for_peer = room_name_for_thread.clone();
                     let participants_for_peer = Arc::clone(&participants_for_thread);
+                    let connection_for_peer = Arc::clone(&connection_for_thread);
                     thread::spawn(move || {
                         handle_peer(
                             stream,
@@ -149,6 +226,7 @@ fn create_room(
                             &app_for_peer,
                             &room_name_for_peer,
                             &participants_for_peer,
+                            &connection_for_peer,
                         )
                     });
                 }
@@ -191,6 +269,7 @@ fn handle_peer(
     app: &tauri::AppHandle,
     room_name: &str,
     participants: &Arc<Mutex<Vec<Participant>>>,
+    connection: &Arc<Mutex<Option<SharedStream>>>,
 ) {
     let _ = stream.set_read_timeout(Some(Duration::from_secs(8)));
     let mut line = String::new();
@@ -225,6 +304,14 @@ fn handle_peer(
         app,
         "peer-joined",
         format!("{} подключился к комнате", guest_name),
+        Some(peer.clone()),
+    );
+    let _ = stream.set_read_timeout(None);
+    let _ = install_connection(
+        app,
+        stream,
+        connection,
+        Some(Arc::clone(participants)),
         Some(peer),
     );
 }
@@ -243,6 +330,7 @@ fn join_room(
     code: String,
     display_name: String,
     app: tauri::AppHandle,
+    state: tauri::State<'_, AppState>,
 ) -> Result<RoomInfo, String> {
     let ip_text = code.trim().trim_start_matches("together://");
     let ip = Ipv4Addr::from_str(ip_text).map_err(|_| {
@@ -266,7 +354,12 @@ fn join_room(
         .map_err(|error| format!("Не удалось отправить приветствие: {}", error))?;
 
     let mut response = String::new();
-    BufReader::new(stream)
+    let mut reader = BufReader::new(
+        stream
+            .try_clone()
+            .map_err(|error| format!("Не удалось открыть ответ комнаты: {}", error))?,
+    );
+    reader
         .read_line(&mut response)
         .map_err(|error| format!("Хост не ответил: {}", error))?;
     if !response.starts_with("TOGETHER/1 OK") {
@@ -286,6 +379,9 @@ fn join_room(
         format!("Подключение к {} установлено", ip),
         Some(ip.to_string()),
     );
+    drop(reader);
+    let _ = stream.set_read_timeout(None);
+    install_connection(&app, stream, &state.connection, None, None)?;
     Ok(RoomInfo {
         name: remote_name,
         code: ip.to_string(),
@@ -305,6 +401,16 @@ fn leave_room(state: tauri::State<'_, AppState>) -> Result<(), String> {
         runtime.stop.store(true, Ordering::Relaxed);
         let _ = (&runtime.room_name, &runtime.room_code);
     }
+    if let Some(connection) = state
+        .connection
+        .lock()
+        .map_err(|_| "Не удалось закрыть медиаканал")?
+        .take()
+    {
+        if let Ok(stream) = connection.lock() {
+            let _ = stream.shutdown(Shutdown::Both);
+        }
+    }
     Ok(())
 }
 
@@ -317,7 +423,8 @@ pub fn run() {
             create_room,
             join_room,
             leave_room,
-            room_status
+            room_status,
+            signal_send
         ])
         .run(tauri::generate_context!())
         .expect("error while running Together");

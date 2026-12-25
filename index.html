@@ -15,7 +15,7 @@
         <button class="nav-item room-nav hidden" data-view="room"><span class="nav-icon">♧</span><span>Моя комната</span><span class="status-dot"></span></button>
         <button class="nav-item" data-view="settings"><span class="nav-icon">⚙</span><span>Настройки</span></button>
       </nav>
-      <div class="sidebar-bottom">
+      <div class="sidebar-bottom"><small class="app-version">Together v0.4.1</small>
         <div class="connection"><span class="connection-dot"></span><div><strong>Соединение активно</strong><small>Приватный режим</small></div></div>
         <div class="profile"><div class="avatar avatar-you">Я</div><div><strong>Ты</strong><small>Хозяин комнаты</small></div></div>
       </div>
@@ -43,15 +43,17 @@
           <aside class="room-side"><div class="participants-card"><div class="side-heading"><h3>Участники <span id="participantCount">(1)</span></h3></div><div id="participantList"><div class="participant"><div class="avatar avatar-you">Я<span class="online-dot"></span></div><div><strong>Ты</strong><small>Владелец комнаты</small></div><span class="crown">♛</span></div></div><div class="separator"></div><div class="voice-heading"><span>♬</span><h3>Голос</h3><span class="voice-status">Готов</span></div><div class="volume-row"><span>⌕</span><input type="range" min="0" max="100" value="72" id="volumeRange" /><span id="volumeValue">72</span></div></div><div class="chat-card"><div class="side-heading"><h3>Сообщения</h3><span class="unread hidden" id="unreadCount">0</span></div><div class="chat-messages" id="chatMessages"><p class="chat-empty" id="chatEmpty">Сообщений пока нет</p></div><form class="chat-input" id="chatForm"><input id="chatInput" placeholder="Написать сообщение…" autocomplete="off" /><button>↑</button></form></div></aside>
         </div>
       </section>
-      <section id="settingsView" class="view simple-view"><div class="empty-illustration">⚙</div><p class="eyebrow">НАСТРОЙКИ</p><h1>Настройки комнаты</h1><p class="subtitle">Подключение через Radmin VPN и параметры комнаты.</p><div class="settings-list"><label class="server-setting"><span>Radmin IP владельца<small>Введите только адрес из Radmin VPN, например 26.123.45.67.</small><input id="signalUrlInput" placeholder="26.x.x.x" /></span><button id="saveSignalBtn" class="primary-button">Сохранить</button></label><label><span>Автоматически включать микрофон</span><input type="checkbox" checked /></label><label><span>Сохранять последний код комнаты</span><input type="checkbox" /></label></div></section>
+      <section id="settingsView" class="view simple-view"><div class="empty-illustration">⚙</div><p class="eyebrow">НАСТРОЙКИ</p><h1>Настройки комнаты</h1><p class="subtitle">Подключение через Radmin VPN и параметры комнаты.</p><div class="settings-list"><label><span>Обновление приложения<small>Проверить последнюю сборку Together</small></span><button id="checkUpdateBtn" class="primary-button">Проверить</button></label><label class="server-setting"><span>Radmin IP владельца<small>Введите только адрес из Radmin VPN, например 26.123.45.67.</small><input id="signalUrlInput" placeholder="26.x.x.x" /></span><button id="saveSignalBtn" class="primary-button">Сохранить</button></label><label><span>Автоматически включать микрофон</span><input type="checkbox" checked /></label><label><span>Сохранять последний код комнаты</span><input type="checkbox" /></label></div></section>
     </main>
   </div>
 
   <div class="modal-backdrop" id="createModal"><div class="modal"><button class="modal-close" data-close-modal>×</button><div class="modal-icon">♥</div><p class="eyebrow">НОВАЯ КОМНАТА</p><h2>Создать личную комнату</h2><p>Придумайте название, чтобы вам было проще найти комнату позже.</p><label class="modal-label">Название комнаты<input id="roomNameInput" value="Наша комната" maxlength="32" /></label><button class="primary-button wide" id="confirmCreateBtn">Создать комнату <span>→</span></button></div></div>
-  <div class="toast" id="toast"><span>✓</span><span id="toastText">Готово</span></div>
+  <div class="update-banner hidden" id="updateBanner"><span>Доступна новая версия Together <b id="updateVersion"></b></span><button id="updateBtn">Скачать обновление</button></div><div class="toast" id="toast"><span>✓</span><span id="toastText">Готово</span></div>
   <script src="app.js"></script><script type="module" src="webrtc-bridge.js"></script>
 </body>
 </html>
+
+
 
 
 

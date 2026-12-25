@@ -1,11 +1,13 @@
 import { TogetherPeer } from './src/network.js';
 
 function normalizeSignal(value) { const raw = (value || '').trim(); if (!raw) return 'ws://127.0.0.1:5177'; if (raw.startsWith('https://')) return raw.replace(/^https:/, 'wss:'); if (raw.startsWith('http://')) return raw.replace(/^http:/, 'ws:'); if (raw.startsWith('ws://') || raw.startsWith('wss://')) return raw.includes(':5177') || raw.includes('.trycloudflare.com') ? raw : `${raw}:5177`; return `ws://${raw}:5177`; }
-const querySignal = new URLSearchParams(location.search).get('signal');
-const defaultSignal = normalizeSignal(querySignal || localStorage.getItem('together-signal-url'));
+const params = new URLSearchParams(location.search);
+const querySignal = params.get('signal');
+const radminIp = params.get('radmin');
+const defaultSignal = normalizeSignal(querySignal || (radminIp ? `ws://${radminIp}:5177` : localStorage.getItem('together-signal-url')));
 if (querySignal) localStorage.setItem('together-signal-url', defaultSignal);
 const peer = new TogetherPeer({ signalUrl: defaultSignal });
-let tunnelReady = Boolean(querySignal);
+let tunnelReady = Boolean(querySignal || radminIp);
 window.addEventListener('together-tunnel', (event) => { const url = event.detail?.url; if (!url) return; peer.signalUrl = normalizeSignal(url); localStorage.setItem('together-signal-url', peer.signalUrl); tunnelReady = true; toast('Подключение готово'); });
 let localStream = null;
 const $ = (s) => document.querySelector(s);
@@ -105,4 +107,10 @@ const signalInput = document.querySelector('#signalUrlInput'); if (signalInput) 
 
 document.querySelector('#copyInviteBtn')?.addEventListener('click', async () => { const code = (document.querySelector('#roomCodeLabel')?.textContent || '').replace(/-/g, '').trim(); if (!code || code.includes('—')) return; const invite = `TOGETHER|${peer.signalUrl}|${code}`; try { await navigator.clipboard.writeText(invite); toast('Приглашение скопировано'); } catch { toast(invite); } });
 
+
+
+window.addEventListener('together-update', (event) => { const banner=document.querySelector('#updateBanner'); if (!banner) return; document.querySelector('#updateVersion').textContent='v'+(event.detail?.version||''); banner.classList.remove('hidden'); document.querySelector('#updateBtn')?.addEventListener('click',()=>window.open(event.detail?.url,'_blank')); });
+
+
+async function checkForUpdateButton(){const button=document.querySelector('#checkUpdateBtn');if(!button)return;button.classList.add('checking');button.textContent='Проверяем…';try{const r=await fetch('https://api.github.com/repos/helllrabbit/together/releases/latest',{headers:{Accept:'application/vnd.github+json'}});const rel=await r.json();const exe=rel.assets?.find(a=>a.name==='Together-Portable.exe' || a.name.toLowerCase().endsWith('.exe'));if(!exe)throw new Error('EXE asset missing');const banner=document.querySelector('#updateBanner');document.querySelector('#updateVersion').textContent='v'+(rel.tag_name||'');banner?.classList.remove('hidden');const openRelease=()=>window.open(exe.browser_download_url||rel.html_url,'_blank');document.querySelector('#updateBtn').onclick=openRelease;button.textContent='Открыть обновление';button.classList.remove('checking');button.onclick=openRelease;toast('Новая версия найдена');}catch{button.textContent='Проверить';button.classList.remove('checking');toast('Не удалось проверить обновления')}} document.querySelector('#checkUpdateBtn')?.addEventListener('click',checkForUpdateButton);
 

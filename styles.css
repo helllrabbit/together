@@ -53,3 +53,5 @@ body:before{width:280px;height:280px;left:-80px;top:42%;background:#7c4dff}body:
 .invite-button{padding:0 14px;min-height:36px}.update-banner{backdrop-filter:blur(16px)}
 @media(max-width:620px){.hero-copy h1{font-size:38px}}
 @media (prefers-reduced-motion: reduce){*,*:before,*:after{animation-duration:.01ms!important;animation-iteration-count:1!important;transition-duration:.01ms!important;scroll-behavior:auto!important}}
+.settings-list button.checking{position:relative;pointer-events:none;opacity:.82;animation:checkPulse .8s ease-in-out infinite alternate}.settings-list button.checking:after{content:"";position:absolute;inset:2px;border-radius:inherit;border:2px solid rgba(255,255,255,.55);border-top-color:transparent;animation:spin .7s linear infinite}@keyframes spin{to{transform:rotate(360deg)}}@keyframes checkPulse{from{transform:scale(1)}to{transform:scale(1.04);filter:brightness(1.15)}}
+.app-version{color:#73778d;font-size:10px;letter-spacing:.4px;padding:0 7px;opacity:.8}

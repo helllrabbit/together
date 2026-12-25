@@ -1,6 +1,6 @@
 {
   "name": "together-private-prototype",
-  "version": "0.1.0",
+  "version": "0.4.1",
   "private": true,
   "description": "Private two-person Together Windows app",
   "main": "electron-main.cjs",
@@ -8,10 +8,11 @@
   "scripts": {
     "start": "node server.js",
     "dev": "node --watch server.js",
-    "build": "electron-builder --win portable",
+    "build": "electron-builder --win nsis portable",
     "desktop": "electron ."
   },
   "dependencies": {
+    "electron-updater": "^6.8.11",
     "ws": "^8.18.0"
   },
   "devDependencies": {
@@ -31,16 +32,34 @@
       "src/**/*",
       "node_modules/ws/**/*",
       "package.json",
-      "webrtc-bridge.js","cloudflared.exe"
+      "webrtc-bridge.js",
+      "cloudflared.exe"
     ],
     "win": {
       "target": [
-        "portable"
+        {
+          "target": "portable",
+          "arch": [
+            "x64"
+          ]
+        }
       ],
-      "artifactName": "Together-Portable.exe"
+      "artifactName": "Together-Portable.${ext}"
+    },
+    "nsis": {
+      "oneClick": false,
+      "perMachine": false,
+      "allowToChangeInstallationDirectory": true,
+      "artifactName": "Together-Setup-${version}.${ext}"
+    },
+    "publish": {
+      "provider": "github",
+      "owner": "helllrabbit",
+      "repo": "together",
+      "releaseType": "release"
+    },
+    "directories": {
+      "output": "dist044"
     }
   }
 }
-
-
-
