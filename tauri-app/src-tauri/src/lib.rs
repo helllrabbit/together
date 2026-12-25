@@ -1,0 +1,324 @@
+#![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
+
+use get_if_addrs::get_if_addrs;
+use serde::Serialize;
+use std::io::{BufRead, BufReader, Write};
+use std::net::{IpAddr, Ipv4Addr, SocketAddr, TcpListener, TcpStream};
+use std::str::FromStr;
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::{Arc, Mutex};
+use std::thread;
+use std::time::Duration;
+use tauri::Emitter;
+
+const ROOM_PORT: u16 = 41_987;
+
+#[derive(Default)]
+struct AppState {
+    room: Mutex<Option<RoomRuntime>>,
+    participants: Arc<Mutex<Vec<Participant>>>,
+}
+
+struct RoomRuntime {
+    stop: Arc<AtomicBool>,
+    room_name: String,
+    room_code: String,
+}
+
+#[derive(Clone, Serialize)]
+struct RadminInfo {
+    ip: Option<String>,
+    port: u16,
+}
+
+#[derive(Clone, Serialize)]
+struct RoomInfo {
+    name: String,
+    code: String,
+    ip: String,
+    port: u16,
+    role: String,
+}
+
+#[derive(Clone, Serialize)]
+struct RoomEvent {
+    kind: String,
+    message: String,
+    peer: Option<String>,
+}
+
+#[derive(Clone, Serialize)]
+struct Participant {
+    name: String,
+    peer: String,
+}
+
+fn find_radmin_ip() -> Option<Ipv4Addr> {
+    get_if_addrs()
+        .ok()?
+        .into_iter()
+        .find_map(|item| match item.ip() {
+            IpAddr::V4(ip) if ip.octets()[0] == 26 => Some(ip),
+            _ => None,
+        })
+}
+
+fn emit_event(
+    app: &tauri::AppHandle,
+    kind: &str,
+    message: impl Into<String>,
+    peer: Option<String>,
+) {
+    let _ = app.emit(
+        "room-event",
+        RoomEvent {
+            kind: kind.to_string(),
+            message: message.into(),
+            peer,
+        },
+    );
+}
+
+#[tauri::command]
+fn radmin_info() -> RadminInfo {
+    RadminInfo {
+        ip: find_radmin_ip().map(|ip| ip.to_string()),
+        port: ROOM_PORT,
+    }
+}
+
+#[tauri::command]
+fn create_room(
+    name: String,
+    app: tauri::AppHandle,
+    state: tauri::State<'_, AppState>,
+) -> Result<RoomInfo, String> {
+    let room_name = name.trim();
+    if room_name.is_empty() {
+        return Err("Введите название комнаты".to_string());
+    }
+
+    let ip = find_radmin_ip().ok_or_else(|| {
+        "Radmin VPN не найден. Запустите Radmin VPN и убедитесь, что вы вошли в сеть.".to_string()
+    })?;
+
+    let mut room = state
+        .room
+        .lock()
+        .map_err(|_| "Не удалось открыть состояние комнаты")?;
+    if room.is_some() {
+        return Err("Комната уже создана на этом компьютере".to_string());
+    }
+    state
+        .participants
+        .lock()
+        .map_err(|_| "Не удалось очистить список участников")?
+        .clear();
+
+    let listener = TcpListener::bind(SocketAddr::from((Ipv4Addr::UNSPECIFIED, ROOM_PORT)))
+        .map_err(|error| format!("Не удалось открыть порт {}: {}", ROOM_PORT, error))?;
+    listener
+        .set_nonblocking(true)
+        .map_err(|error| format!("Не удалось настроить комнату: {}", error))?;
+
+    let stop = Arc::new(AtomicBool::new(false));
+    let stop_for_thread = Arc::clone(&stop);
+    let room_name_for_thread = room_name.to_string();
+    let room_code = ip.to_string();
+    let app_for_thread = app.clone();
+    let participants_for_thread = Arc::clone(&state.participants);
+
+    thread::spawn(move || {
+        emit_event(
+            &app_for_thread,
+            "room-ready",
+            format!("Комната «{}» готова", room_name_for_thread),
+            None,
+        );
+
+        while !stop_for_thread.load(Ordering::Relaxed) {
+            match listener.accept() {
+                Ok((stream, peer)) => {
+                    let app_for_peer = app_for_thread.clone();
+                    let room_name_for_peer = room_name_for_thread.clone();
+                    let participants_for_peer = Arc::clone(&participants_for_thread);
+                    thread::spawn(move || {
+                        handle_peer(
+                            stream,
+                            peer.to_string(),
+                            &app_for_peer,
+                            &room_name_for_peer,
+                            &participants_for_peer,
+                        )
+                    });
+                }
+                Err(error) if error.kind() == std::io::ErrorKind::WouldBlock => {
+                    thread::sleep(Duration::from_millis(150));
+                }
+                Err(error) => {
+                    emit_event(
+                        &app_for_thread,
+                        "error",
+                        format!("Ошибка комнаты: {}", error),
+                        None,
+                    );
+                    break;
+                }
+            }
+        }
+
+        emit_event(&app_for_thread, "room-closed", "Комната закрыта", None);
+    });
+
+    *room = Some(RoomRuntime {
+        stop,
+        room_name: room_name.to_string(),
+        room_code: room_code.clone(),
+    });
+
+    Ok(RoomInfo {
+        name: room_name.to_string(),
+        code: room_code,
+        ip: ip.to_string(),
+        port: ROOM_PORT,
+        role: "host".to_string(),
+    })
+}
+
+fn handle_peer(
+    mut stream: TcpStream,
+    peer: String,
+    app: &tauri::AppHandle,
+    room_name: &str,
+    participants: &Arc<Mutex<Vec<Participant>>>,
+) {
+    let _ = stream.set_read_timeout(Some(Duration::from_secs(8)));
+    let mut line = String::new();
+    let accepted = BufReader::new(&mut stream).read_line(&mut line).is_ok();
+    if !accepted {
+        emit_event(
+            app,
+            "error",
+            "Гость подключился, но не отправил приветствие",
+            Some(peer),
+        );
+        return;
+    }
+
+    let safe_room_name = room_name.replace('\r', " ").replace('\n', " ");
+    let _ = stream.write_all(format!("TOGETHER/1 OK {}\n", safe_room_name).as_bytes());
+    let guest_name = line.trim().strip_prefix("HELLO ").unwrap_or("Гость");
+    let guest_name = if guest_name.trim().is_empty() {
+        "Гость"
+    } else {
+        guest_name.trim()
+    };
+    if let Ok(mut list) = participants.lock() {
+        if !list.iter().any(|item| item.peer == peer) {
+            list.push(Participant {
+                name: guest_name.to_string(),
+                peer: peer.clone(),
+            });
+        }
+    }
+    emit_event(
+        app,
+        "peer-joined",
+        format!("{} подключился к комнате", guest_name),
+        Some(peer),
+    );
+}
+
+#[tauri::command]
+fn room_status(state: tauri::State<'_, AppState>) -> Result<Vec<Participant>, String> {
+    state
+        .participants
+        .lock()
+        .map(|list| list.clone())
+        .map_err(|_| "Не удалось получить список участников".to_string())
+}
+
+#[tauri::command]
+fn join_room(
+    code: String,
+    display_name: String,
+    app: tauri::AppHandle,
+) -> Result<RoomInfo, String> {
+    let ip_text = code.trim().trim_start_matches("together://");
+    let ip = Ipv4Addr::from_str(ip_text).map_err(|_| {
+        "Код комнаты должен содержать Radmin IPv4-адрес, например 26.12.34.56".to_string()
+    })?;
+
+    let address = SocketAddr::from((ip, ROOM_PORT));
+    let mut stream = TcpStream::connect_timeout(&address, Duration::from_secs(5))
+        .map_err(|error| format!("Не удалось подключиться к {}: {}", ip, error))?;
+    stream
+        .set_read_timeout(Some(Duration::from_secs(5)))
+        .map_err(|error| format!("Не удалось настроить подключение: {}", error))?;
+
+    let name = if display_name.trim().is_empty() {
+        "Гость"
+    } else {
+        display_name.trim()
+    };
+    stream
+        .write_all(format!("HELLO {}\n", name).as_bytes())
+        .map_err(|error| format!("Не удалось отправить приветствие: {}", error))?;
+
+    let mut response = String::new();
+    BufReader::new(stream)
+        .read_line(&mut response)
+        .map_err(|error| format!("Хост не ответил: {}", error))?;
+    if !response.starts_with("TOGETHER/1 OK") {
+        return Err("Хост отклонил подключение".to_string());
+    }
+    let remote_name = response
+        .trim_end()
+        .strip_prefix("TOGETHER/1 OK")
+        .map(str::trim)
+        .filter(|name| !name.is_empty())
+        .unwrap_or("Удалённая комната")
+        .to_string();
+
+    emit_event(
+        &app,
+        "connected",
+        format!("Подключение к {} установлено", ip),
+        Some(ip.to_string()),
+    );
+    Ok(RoomInfo {
+        name: remote_name,
+        code: ip.to_string(),
+        ip: ip.to_string(),
+        port: ROOM_PORT,
+        role: "guest".to_string(),
+    })
+}
+
+#[tauri::command]
+fn leave_room(state: tauri::State<'_, AppState>) -> Result<(), String> {
+    let mut room = state
+        .room
+        .lock()
+        .map_err(|_| "Не удалось закрыть комнату")?;
+    if let Some(runtime) = room.take() {
+        runtime.stop.store(true, Ordering::Relaxed);
+        let _ = (&runtime.room_name, &runtime.room_code);
+    }
+    Ok(())
+}
+
+#[cfg_attr(mobile, tauri::mobile_entry_point)]
+pub fn run() {
+    tauri::Builder::default()
+        .manage(AppState::default())
+        .invoke_handler(tauri::generate_handler![
+            radmin_info,
+            create_room,
+            join_room,
+            leave_room,
+            room_status
+        ])
+        .run(tauri::generate_context!())
+        .expect("error while running Together");
+}
