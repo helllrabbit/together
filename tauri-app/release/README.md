@@ -1,10 +1,10 @@
-# Together Rust 0.5.1
+# Together Rust 0.5.2
 
 Релиз Together Rust на базе Tauri и Rust с приватным watch-party интерфейсом.
 
 ## Запуск
 
-Откройте `release/Together-Rust-0.5.1.exe`.
+Откройте `release/Together-Rust-0.5.2.exe`.
 
 Для подключения обоим пользователям нужно:
 

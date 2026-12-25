@@ -352,7 +352,7 @@
           <p>Подключение остаётся прямым и приватным. Здесь можно проверить обновление и параметры сети.</p>
           <div class="setting-row"><div><strong>Radmin IP владельца</strong><small>Код комнаты создаётся автоматически из адреса Radmin VPN.</small></div><span id="radminSettings" style="color:#71e6b1;font-size:11px">Проверяем…</span></div>
           <div class="setting-row"><div><strong>Обновление приложения</strong><small id="updateState">Проверить последнюю версию Together Rust.</small></div><button class="button" id="checkUpdates">Проверить</button></div>
-          <div class="setting-row"><div><strong>Версия</strong><small>Сборка Tauri с Rust-ядром</small></div><span style="color:var(--muted);font-size:11px">0.5.1</span></div>
+          <div class="setting-row"><div><strong>Версия</strong><small>Сборка Tauri с Rust-ядром</small></div><span style="color:var(--muted);font-size:11px">0.5.2</span></div>
         </div>
       </section>
 
@@ -400,7 +400,7 @@
   <script>
     const invoke = window.__TAURI__?.core?.invoke;
     const listen = window.__TAURI__?.event?.listen;
-    const CURRENT_VERSION = '0.5.1';
+    const CURRENT_VERSION = '0.5.2';
     const RELEASES_API = 'https://api.github.com/repos/helllrabbit/together/releases/latest';
     const $ = id => document.getElementById(id);
     let room = null;
