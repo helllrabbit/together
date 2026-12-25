@@ -31,7 +31,7 @@
       "src/**/*",
       "node_modules/ws/**/*",
       "package.json",
-      "webrtc-bridge.js"
+      "webrtc-bridge.js","cloudflared.exe"
     ],
     "win": {
       "target": [
@@ -41,3 +41,4 @@
     }
   }
 }
+

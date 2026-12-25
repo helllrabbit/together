@@ -1,7 +1,9 @@
 import { TogetherPeer } from './src/network.js';
 
-function normalizeSignal(value) { const raw = (value || '').trim(); if (!raw) return 'ws://127.0.0.1:5177'; if (raw.startsWith('ws://') || raw.startsWith('wss://')) return raw.includes(':5177') ? raw : `${raw}:5177`; return `ws://${raw}:5177`; }
-const defaultSignal = normalizeSignal(localStorage.getItem('together-signal-url'));
+function normalizeSignal(value) { const raw = (value || '').trim(); if (!raw) return 'ws://127.0.0.1:5177'; if (raw.startsWith('https://')) return raw.replace(/^https:/, 'wss:'); if (raw.startsWith('http://')) return raw.replace(/^http:/, 'ws:'); if (raw.startsWith('ws://') || raw.startsWith('wss://')) return raw.includes(':5177') || raw.includes('.trycloudflare.com') ? raw : `${raw}:5177`; return `ws://${raw}:5177`; }
+const querySignal = new URLSearchParams(location.search).get('signal');
+const defaultSignal = normalizeSignal(querySignal || localStorage.getItem('together-signal-url'));
+if (querySignal) localStorage.setItem('together-signal-url', defaultSignal);
 const peer = new TogetherPeer({ signalUrl: defaultSignal });
 let localStream = null;
 const $ = (s) => document.querySelector(s);
@@ -43,7 +45,13 @@ async function createRoom() {
   } catch (error) { toast(error.message || 'Не удалось создать комнату'); }
 }
 async function joinRoom() {
-  const value = ($('#joinCodeInput')?.value || '').replace(/[^A-Za-z0-9]/g, '').toUpperCase();
+  const raw = ($('#joinCodeInput')?.value || '').trim();
+  let signal = ''; let codeText = raw;
+  if (raw.startsWith('TOGETHER|')) { const parts = raw.split('|'); signal = parts[1] || ''; codeText = parts[2] || ''; }
+  const inviteMatch = raw.match(/[?&]signal=([^&]+).*?[?&]code=([A-Za-z0-9-]+)/i);
+  if (inviteMatch) { signal = decodeURIComponent(inviteMatch[1]); codeText = inviteMatch[2]; }
+  if (signal) peer.signalUrl = normalizeSignal(signal);
+  const value = codeText.replace(/[^A-Za-z0-9]/g, '').toUpperCase();
   if (value.length !== 6) { toast('Введите шестизначный код комнаты'); return; }
   try { await peer.joinRoom(value); toast('Подключаемся к комнате…'); }
   catch (error) { toast(error.message || 'Не удалось подключиться'); }
@@ -91,3 +99,5 @@ document.querySelector('#chatForm')?.addEventListener('submit', () => { const in
 
 
 const signalInput = document.querySelector('#signalUrlInput'); if (signalInput) signalInput.value = (localStorage.getItem('together-signal-url') || '').replace(/^wss?:\/\//, '').replace(/:5177$/, '') || '127.0.0.1'; document.querySelector('#saveSignalBtn')?.addEventListener('click', () => { const value = signalInput?.value.trim(); if (!value) return; localStorage.setItem('together-signal-url', normalizeSignal(value)); toast('Адрес сохранён. Перезапустите Together'); });
+
+document.querySelector('#copyInviteBtn')?.addEventListener('click', async () => { const code = (document.querySelector('#roomCodeLabel')?.textContent || '').replace(/-/g, '').trim(); if (!code || code.includes('—')) return; const invite = `TOGETHER|${peer.signalUrl}|${code}`; try { await navigator.clipboard.writeText(invite); toast('Приглашение скопировано'); } catch { toast(invite); } });
