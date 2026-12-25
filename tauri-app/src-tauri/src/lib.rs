@@ -343,20 +343,24 @@ fn handle_peer(
             });
         }
     }
-    emit_event(
-        app,
-        "peer-joined",
-        format!("{} подключился к комнате", guest_name),
-        Some(peer.clone()),
-    );
     let _ = stream.set_read_timeout(None);
-    let _ = install_connection(
+    let connection_result = install_connection(
         app,
         stream,
         connection,
         Some(Arc::clone(participants)),
-        Some(peer),
+        Some(peer.clone()),
     );
+    if connection_result.is_ok() {
+        emit_event(
+            app,
+            "peer-joined",
+            format!("{} подключился к комнате", guest_name),
+            Some(peer),
+        );
+    } else {
+        emit_event(app, "error", "Не удалось открыть медиаканал гостя", None);
+    }
 }
 
 #[tauri::command]
