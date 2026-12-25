@@ -1,0 +1,43 @@
+{
+  "name": "together-private-prototype",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Private two-person Together Windows app",
+  "main": "electron-main.cjs",
+  "type": "module",
+  "scripts": {
+    "start": "node server.js",
+    "dev": "node --watch server.js",
+    "build": "electron-builder --win portable",
+    "desktop": "electron ."
+  },
+  "dependencies": {
+    "ws": "^8.18.0"
+  },
+  "devDependencies": {
+    "electron": "^36.0.0",
+    "electron-builder": "^26.0.12"
+  },
+  "build": {
+    "appId": "com.together.private",
+    "productName": "Together",
+    "asar": false,
+    "files": [
+      "electron-main.cjs",
+      "server.js",
+      "index.html",
+      "app.js",
+      "styles.css",
+      "src/**/*",
+      "node_modules/ws/**/*",
+      "package.json",
+      "webrtc-bridge.js"
+    ],
+    "win": {
+      "target": [
+        "portable"
+      ],
+      "artifactName": "Together-Portable.exe"
+    }
+  }
+}
