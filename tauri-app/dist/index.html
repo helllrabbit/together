@@ -25,7 +25,7 @@
       font-family: Inter, "Segoe UI", system-ui, -apple-system, sans-serif;
       font-synthesis: none;
     }
-    * { box-sizing: border-box; }
+    * { box-sizing: border-box; user-select: none; -webkit-user-select: none; }
     html, body { min-height: 100%; }
     body {
       margin: 0;
@@ -36,7 +36,9 @@
         var(--bg);
       overflow-x: hidden;
     }
+    input, textarea, select, [contenteditable="true"] { user-select: text; -webkit-user-select: text; }
     button, input { font: inherit; }
+    img, video { user-select: none; -webkit-user-drag: none; }
     button { border: 0; cursor: pointer; }
     button:disabled { opacity: .55; cursor: default; transform: none !important; }
     .app { min-height: 100vh; }
@@ -352,7 +354,7 @@
           <p>Подключение остаётся прямым и приватным. Здесь можно проверить обновление и параметры сети.</p>
           <div class="setting-row"><div><strong>Radmin IP владельца</strong><small>Код комнаты создаётся автоматически из адреса Radmin VPN.</small></div><span id="radminSettings" style="color:#71e6b1;font-size:11px">Проверяем…</span></div>
           <div class="setting-row"><div><strong>Обновление приложения</strong><small id="updateState">Проверить последнюю версию Together Rust.</small></div><button class="button" id="checkUpdates">Проверить</button></div>
-          <div class="setting-row"><div><strong>Версия</strong><small>Сборка Tauri с Rust-ядром</small></div><span style="color:var(--muted);font-size:11px">0.5.2</span></div>
+          <div class="setting-row"><div><strong>Версия</strong><small>Сборка Tauri с Rust-ядром</small></div><span style="color:var(--muted);font-size:11px">0.5.3</span></div>
         </div>
       </section>
 
@@ -400,7 +402,7 @@
   <script>
     const invoke = window.__TAURI__?.core?.invoke;
     const listen = window.__TAURI__?.event?.listen;
-    const CURRENT_VERSION = '0.5.2';
+    const CURRENT_VERSION = '0.5.3';
     const RELEASES_API = 'https://api.github.com/repos/helllrabbit/together/releases/latest';
     const $ = id => document.getElementById(id);
     let room = null;
@@ -411,6 +413,8 @@
     let peerConnection = null;
     let pendingCandidates = [];
     let micTrack = null;
+    let pendingRoomEvents = [];
+    let audioContext = null;
 
     function sendSignal(type, payload) {
       if (!invoke) return Promise.reject(new Error('Tauri не найден'));
@@ -419,11 +423,16 @@
     function showMediaStream(stream, remote) {
       const video = $('screenVideo');
       video.srcObject = stream;
-      video.muted = !remote;
+      video.muted = true;
+      video.volume = Number($('volumeRange')?.value || 72) / 100;
       video.classList.add('visible');
       $('stagePlaceholder').classList.add('hidden');
       $('mediaTitle').textContent = remote ? 'Экран партнёра' : 'Демонстрация экрана запущена';
-      video.play().catch(() => {});
+      video.play().then(() => {
+        if (remote) video.muted = false;
+      }).catch(() => {
+        if (remote) toast('Нажмите на экран, чтобы включить звук');
+      });
     }
     function ensurePeerConnection() {
       if (peerConnection) return peerConnection;
@@ -464,6 +473,30 @@
       });
       showMediaStream(stream, false);
       if (room?.role === 'guest' || room?.role === 'host') negotiate().catch(() => {});
+    }
+
+    function playJoinSound() {
+      try {
+        const AudioContextClass = window.AudioContext || window.webkitAudioContext;
+        if (!AudioContextClass) return;
+        audioContext ||= new AudioContextClass();
+        audioContext.resume?.().catch(() => {});
+        const start = audioContext.currentTime;
+        const gain = audioContext.createGain();
+        gain.gain.setValueAtTime(0.0001, start);
+        gain.gain.exponentialRampToValueAtTime(0.16, start + 0.025);
+        gain.gain.exponentialRampToValueAtTime(0.0001, start + 0.48);
+        gain.connect(audioContext.destination);
+        [659.25, 783.99, 1046.5].forEach((frequency, index) => {
+          const oscillator = audioContext.createOscillator();
+          const offset = index * 0.085;
+          oscillator.type = 'sine';
+          oscillator.frequency.value = frequency;
+          oscillator.connect(gain);
+          oscillator.start(start + offset);
+          oscillator.stop(start + offset + 0.25);
+        });
+      } catch (error) {}
     }
     async function handleRoomSignal(message) {
       if (!message || !message.type) return;
@@ -542,6 +575,8 @@
       renderParticipants([]);
       show('room');
       addActivityMessage(info.role === 'host' ? 'Комната создана. Можно приглашать партнёра.' : 'Вы подключились к комнате.');
+      const queuedEvents = pendingRoomEvents.splice(0);
+      queuedEvents.forEach(handleRoomEvent);
     }
     function leaveUi() {
       if (localStream) localStream.getTracks().forEach(track => track.stop());
@@ -557,6 +592,7 @@
       $('roomNav').classList.add('hidden');
       room = null;
       participants = [];
+      pendingRoomEvents = [];
       $('chatMessages').innerHTML = '<p class="chat-empty" id="chatEmpty">Напишите что-нибудь, пока выбираете фильм</p>';
       show('home');
       refreshRadmin();
@@ -599,9 +635,13 @@
         return;
       }
       try {
-        const stream = await navigator.mediaDevices.getDisplayMedia({ video: { frameRate: 30 }, audio: true });
+        const stream = await navigator.mediaDevices.getDisplayMedia({
+          video: { frameRate: { ideal: 30, max: 30 }, displaySurface: 'monitor' },
+          audio: { echoCancellation: false, noiseSuppression: false, autoGainControl: false },
+        });
         setLocalMedia(stream);
-        stream.getVideoTracks()[0].addEventListener('ended', () => {
+        const videoTrack = stream.getVideoTracks()[0];
+        videoTrack?.addEventListener('ended', () => {
           $('screenVideo').classList.remove('visible');
           $('stagePlaceholder').classList.remove('hidden');
           $('mediaTitle').textContent = 'Ваш общий экран';
@@ -609,7 +649,9 @@
           localStream = null;
           screenStream = null;
         });
-        toast('Экран и системный звук передаются партнёру');
+        const audioReady = stream.getAudioTracks().length > 0;
+        $('mediaTitle').textContent = audioReady ? 'Демонстрация экрана и звука запущена' : 'Демонстрация экрана запущена';
+        toast(audioReady ? 'Экран и системный звук передаются партнёру' : 'Экран передаётся, системный звук не найден');
       } catch (error) {
         if (error?.name !== 'AbortError') toast('Демонстрация экрана отменена');
       }
@@ -769,23 +811,48 @@
     document.querySelectorAll('[data-privacy]').forEach(button => button.addEventListener('click', () => { $('privacyBtn').textContent = button.textContent + '　⌄'; $('privacyMenu').classList.remove('show'); toast('Режим комнаты: ' + button.textContent.trim()); }));
     $('checkUpdates').addEventListener('click', () => checkUpdates(false));
     $('checkUpdateTop').addEventListener('click', () => { show('settings'); checkUpdates(false); });
+    function handleRoomEvent(data) {
+      if (!data || !data.kind) return;
+      if (data.kind === 'peer-joined') {
+        playJoinSound();
+        if (room?.role === 'host') {
+          syncParticipants();
+          const pc = ensurePeerConnection();
+          if (localStream && pc.localDescription && pc.signalingState === 'have-local-offer') sendSignal('offer', pc.localDescription).catch(() => {});
+          else if (localStream) negotiate().catch(() => {});
+        }
+        addActivityMessage(data.message);
+        toast(data.message || 'Новый участник подключился');
+        return;
+      }
+      if (data.kind === 'room-ready') {
+        addActivityMessage(data.message);
+        return;
+      }
+      if (data.kind === 'peer-left') {
+        syncParticipants();
+        peerConnection?.close();
+        peerConnection = null;
+        addActivityMessage(data.message || 'Медиаканал участника закрыт');
+        toast('Партнёр вышел из комнаты');
+        return;
+      }
+      if (data.kind === 'room-closed') {
+        addActivityMessage(data.message || 'Комната закрыта владельцем');
+        toast(data.message || 'Комната закрыта владельцем');
+        leaveUi();
+        return;
+      }
+      if (data.kind === 'error') toast(data.message || 'Ошибка комнаты');
+    }
     if (listen) {
       listen('room-signal', event => {
         handleRoomSignal(event.payload || {}).catch(() => toast('Не удалось обработать медиасигнал'));
       });
       listen('room-event', event => {
         const data = event.payload || {};
-        if (data.kind === 'peer-joined') {
-          syncParticipants();
-          const pc = ensurePeerConnection();
-          if (localStream && pc.localDescription && pc.signalingState === 'have-local-offer') sendSignal('offer', pc.localDescription).catch(() => {});
-          else if (localStream) negotiate().catch(() => {});
-          addActivityMessage(data.message);
-        }
-        if (data.kind === 'room-ready') addActivityMessage(data.message);
-        if (data.kind === 'peer-left') { peerConnection?.close(); peerConnection = null; toast('Партнёр вышел из комнаты'); }
-        if (data.kind === 'room-closed') { toast('Комната закрыта'); leaveUi(); }
-        if (data.kind === 'error') toast(data.message || 'Ошибка комнаты');
+        if (!room && data.kind === 'peer-joined') pendingRoomEvents.push(data);
+        else handleRoomEvent(data);
       });
     }
     setInterval(syncParticipants, 1200);

@@ -82,6 +82,20 @@ fn emit_event(
     );
 }
 
+fn send_line(stream: &mut TcpStream, line: &str) {
+    let _ = stream.write_all(format!("{}\n", line).as_bytes());
+    let _ = stream.flush();
+}
+
+fn send_room_event(stream: &mut TcpStream, kind: &str, message: &str, peer: Option<&str>) {
+    let payload = serde_json::json!({
+        "kind": kind,
+        "message": message,
+        "peer": peer,
+    });
+    send_line(stream, &format!("ROOM_EVENT {}", payload));
+}
+
 fn install_connection(
     app: &tauri::AppHandle,
     stream: TcpStream,
@@ -102,8 +116,10 @@ fn install_connection(
 
     let app_for_reader = app.clone();
     let participants_for_reader = participants;
+    let remote_is_host = peer_id.is_none();
     thread::spawn(move || {
         let mut reader = BufReader::new(reader_stream);
+        let mut room_closed = false;
         loop {
             let mut line = String::new();
             match reader.read_line(&mut line) {
@@ -115,6 +131,19 @@ fn install_connection(
                 if let Ok(value) = serde_json::from_str::<Value>(payload) {
                     let _ = app_for_reader.emit("room-signal", value);
                 }
+            } else if let Some(payload) = line.strip_prefix("ROOM_EVENT ") {
+                if let Ok(value) = serde_json::from_str::<Value>(payload) {
+                    let _ = app_for_reader.emit("room-event", value);
+                }
+            } else if line == "ROOM_CLOSED" {
+                room_closed = true;
+                emit_event(
+                    &app_for_reader,
+                    "room-closed",
+                    "Владелец закрыл комнату",
+                    None,
+                );
+                break;
             } else if line == "BYE" {
                 break;
             }
@@ -124,12 +153,23 @@ fn install_connection(
                 list.retain(|item| item.peer != peer);
             }
         }
-        emit_event(
-            &app_for_reader,
-            "peer-left",
-            "Медиаканал участника закрыт",
-            None,
-        );
+        if !room_closed {
+            if remote_is_host {
+                emit_event(
+                    &app_for_reader,
+                    "room-closed",
+                    "Владелец вышел, комната закрыта",
+                    None,
+                );
+            } else {
+                emit_event(
+                    &app_for_reader,
+                    "peer-left",
+                    "Медиаканал участника закрыт",
+                    None,
+                );
+            }
+        }
     });
     Ok(())
 }
@@ -286,6 +326,7 @@ fn handle_peer(
 
     let safe_room_name = room_name.replace('\r', " ").replace('\n', " ");
     let _ = stream.write_all(format!("TOGETHER/1 OK {}\n", safe_room_name).as_bytes());
+    let _ = stream.flush();
     let guest_name = line.trim().strip_prefix("HELLO ").unwrap_or("Гость");
     let guest_name = if guest_name.trim().is_empty() {
         "Гость"
@@ -305,6 +346,12 @@ fn handle_peer(
         "peer-joined",
         format!("{} подключился к комнате", guest_name),
         Some(peer.clone()),
+    );
+    send_room_event(
+        &mut stream,
+        "peer-joined",
+        &format!("{} подключился к комнате", guest_name),
+        Some(&peer),
     );
     let _ = stream.set_read_timeout(None);
     let _ = install_connection(
@@ -397,17 +444,25 @@ fn leave_room(state: tauri::State<'_, AppState>) -> Result<(), String> {
         .room
         .lock()
         .map_err(|_| "Не удалось закрыть комнату")?;
-    if let Some(runtime) = room.take() {
+    let closing_host = if let Some(runtime) = room.take() {
         runtime.stop.store(true, Ordering::Relaxed);
         let _ = (&runtime.room_name, &runtime.room_code);
-    }
+        true
+    } else {
+        false
+    };
+    drop(room);
     if let Some(connection) = state
         .connection
         .lock()
         .map_err(|_| "Не удалось закрыть медиаканал")?
         .take()
     {
-        if let Ok(stream) = connection.lock() {
+        if let Ok(mut stream) = connection.lock() {
+            send_line(
+                &mut stream,
+                if closing_host { "ROOM_CLOSED" } else { "BYE" },
+            );
             let _ = stream.shutdown(Shutdown::Both);
         }
     }
