@@ -1,6 +1,6 @@
 [package]
 name = "together-rust"
-version = "0.5.0"
+version = "0.5.1"
 description = "Together private cinema Rust/Tauri prototype"
 authors = ["Together"]
 edition = "2021"

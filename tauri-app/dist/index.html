@@ -352,7 +352,7 @@
           <p>Подключение остаётся прямым и приватным. Здесь можно проверить обновление и параметры сети.</p>
           <div class="setting-row"><div><strong>Radmin IP владельца</strong><small>Код комнаты создаётся автоматически из адреса Radmin VPN.</small></div><span id="radminSettings" style="color:#71e6b1;font-size:11px">Проверяем…</span></div>
           <div class="setting-row"><div><strong>Обновление приложения</strong><small id="updateState">Проверить последнюю версию Together Rust.</small></div><button class="button" id="checkUpdates">Проверить</button></div>
-          <div class="setting-row"><div><strong>Версия</strong><small>Сборка Tauri с Rust-ядром</small></div><span style="color:var(--muted);font-size:11px">0.5.0</span></div>
+          <div class="setting-row"><div><strong>Версия</strong><small>Сборка Tauri с Rust-ядром</small></div><span style="color:var(--muted);font-size:11px">0.5.1</span></div>
         </div>
       </section>
 
@@ -400,7 +400,7 @@
   <script>
     const invoke = window.__TAURI__?.core?.invoke;
     const listen = window.__TAURI__?.event?.listen;
-    const CURRENT_VERSION = '0.5.0';
+    const CURRENT_VERSION = '0.5.1';
     const RELEASES_API = 'https://api.github.com/repos/helllrabbit/together/releases/latest';
     const $ = id => document.getElementById(id);
     let room = null;
@@ -651,6 +651,31 @@
         toast('Не удалось получить доступ к камере');
       }
     }
+    function isNewerVersion(candidate, current) {
+      const left = String(candidate).split('.').map(part => Number.parseInt(part, 10) || 0);
+      const right = String(current).split('.').map(part => Number.parseInt(part, 10) || 0);
+      const length = Math.max(left.length, right.length);
+      for (let index = 0; index < length; index += 1) {
+        const a = left[index] || 0;
+        const b = right[index] || 0;
+        if (a !== b) return a > b;
+      }
+      return false;
+    }
+    function downloadUpdate(url) {
+      if (!url) return;
+      try {
+        window.location.assign(url);
+      } catch (error) {
+        const link = document.createElement('a');
+        link.href = url;
+        link.target = '_blank';
+        link.rel = 'noopener';
+        document.body.appendChild(link);
+        link.click();
+        link.remove();
+      }
+    }
     async function checkUpdates(auto) {
       const button = $('checkUpdates');
       const state = $('updateState');
@@ -662,11 +687,17 @@
         if (!response.ok) throw new Error('GitHub ' + response.status);
         const release = await response.json();
         const latest = String(release.tag_name || release.name || '').replace(/^v/i, '');
-        const newer = latest && latest !== CURRENT_VERSION;
-        state.textContent = newer ? 'Доступна версия ' + latest + '. Откройте GitHub Releases для скачивания.' : 'Установлена последняя версия ' + CURRENT_VERSION;
-        button.textContent = newer ? 'Открыть релиз' : 'Проверить снова';
+        const newer = Boolean(latest) && isNewerVersion(latest, CURRENT_VERSION);
+        const asset = Array.isArray(release.assets)
+          ? release.assets.find(item => item.name === 'Together-Portable.exe' || /\.exe$/i.test(item.name))
+          : null;
+        const downloadUrl = asset?.browser_download_url || release.html_url;
+        state.textContent = newer
+          ? 'Доступна версия ' + latest + '. Нажмите «Скачать обновление».'
+          : 'Установлена последняя версия ' + CURRENT_VERSION;
+        button.textContent = newer ? 'Скачать обновление' : 'Проверить снова';
         button.classList.remove('checking');
-        if (newer) button.onclick = () => window.open(release.html_url, '_blank');
+        if (newer) button.onclick = () => downloadUpdate(downloadUrl);
         if (!auto) toast(newer ? 'Найдена новая версия ' + latest : 'Установлена последняя версия');
       } catch (error) {
         state.textContent = 'Не удалось проверить GitHub. Проверьте подключение к интернету.';
