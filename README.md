@@ -2,7 +2,7 @@
 
 ## Запуск
 
-Откройте Together-Portable.exe или дважды кликните start-together.bat. Запускается графическая Rust/Tauri-версия без отдельного окна Node-сервера или Python.
+Откройте Together-Portable.exe или дважды кликните start-together.vbs. Запускается графическая Rust/Tauri-версия без отдельного окна Node-сервера или Python.
 
 Оба участника должны войти в одну сеть Radmin VPN. Владелец создаёт кинозал и отправляет Radmin-код 26.x.x.x, второй участник вводит этот код в Together.
 
