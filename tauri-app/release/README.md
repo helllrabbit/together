@@ -1,10 +1,10 @@
-# Together Rust 0.5.3
+# Together Rust 0.5.4
 
 Релиз Together Rust на базе Tauri и Rust с приватным watch-party интерфейсом.
 
 ## Запуск
 
-Откройте `release/Together-Rust-0.5.3.exe`.
+Откройте `release/Together-Rust-0.5.4.exe`.
 
 Для запуска без окна CMD положите `start-together.vbs` рядом с EXE и запустите этот VBS-файл.
 

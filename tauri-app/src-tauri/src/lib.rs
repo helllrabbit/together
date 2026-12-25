@@ -87,15 +87,6 @@ fn send_line(stream: &mut TcpStream, line: &str) {
     let _ = stream.flush();
 }
 
-fn send_room_event(stream: &mut TcpStream, kind: &str, message: &str, peer: Option<&str>) {
-    let payload = serde_json::json!({
-        "kind": kind,
-        "message": message,
-        "peer": peer,
-    });
-    send_line(stream, &format!("ROOM_EVENT {}", payload));
-}
-
 fn install_connection(
     app: &tauri::AppHandle,
     stream: TcpStream,
@@ -110,6 +101,7 @@ fn install_connection(
         .try_clone()
         .map_err(|error| format!("Не удалось открыть канал сигналов: {}", error))?;
     let shared = Arc::new(Mutex::new(stream));
+    let shared_for_reader = Arc::clone(&shared);
     *connection
         .lock()
         .map_err(|_| "Не удалось сохранить медиаканал".to_string())? = Some(shared);
@@ -117,6 +109,7 @@ fn install_connection(
     let app_for_reader = app.clone();
     let participants_for_reader = participants;
     let remote_is_host = peer_id.is_none();
+    let connection_for_reader = Arc::clone(connection);
     thread::spawn(move || {
         let mut reader = BufReader::new(reader_stream);
         let mut room_closed = false;
@@ -151,6 +144,15 @@ fn install_connection(
         if let (Some(list), Some(peer)) = (participants_for_reader, peer_id) {
             if let Ok(mut list) = list.lock() {
                 list.retain(|item| item.peer != peer);
+            }
+        }
+        if let Ok(mut current) = connection_for_reader.lock() {
+            if current
+                .as_ref()
+                .map(|candidate| Arc::ptr_eq(candidate, &shared_for_reader))
+                .unwrap_or(false)
+            {
+                *current = None;
             }
         }
         if !room_closed {
@@ -346,12 +348,6 @@ fn handle_peer(
         "peer-joined",
         format!("{} подключился к комнате", guest_name),
         Some(peer.clone()),
-    );
-    send_room_event(
-        &mut stream,
-        "peer-joined",
-        &format!("{} подключился к комнате", guest_name),
-        Some(&peer),
     );
     let _ = stream.set_read_timeout(None);
     let _ = install_connection(

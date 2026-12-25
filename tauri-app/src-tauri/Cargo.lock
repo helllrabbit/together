@@ -3059,7 +3059,7 @@ dependencies = [
 
 [[package]]
 name = "together-rust"
-version = "0.5.3"
+version = "0.5.4"
 dependencies = [
  "get_if_addrs",
  "serde",
