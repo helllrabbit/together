@@ -5,6 +5,8 @@ const querySignal = new URLSearchParams(location.search).get('signal');
 const defaultSignal = normalizeSignal(querySignal || localStorage.getItem('together-signal-url'));
 if (querySignal) localStorage.setItem('together-signal-url', defaultSignal);
 const peer = new TogetherPeer({ signalUrl: defaultSignal });
+let tunnelReady = Boolean(querySignal);
+window.addEventListener('together-tunnel', (event) => { const url = event.detail?.url; if (!url) return; peer.signalUrl = normalizeSignal(url); localStorage.setItem('together-signal-url', peer.signalUrl); tunnelReady = true; toast('Подключение готово'); });
 let localStream = null;
 const $ = (s) => document.querySelector(s);
 const $$ = (s) => [...document.querySelectorAll(s)];
@@ -36,6 +38,7 @@ function stopLocal() {
 }
 async function createRoom() {
   try {
+    if (!tunnelReady) { toast('Подождите, подключение запускается…'); return; }
     const roomName = ($('#roomNameInput')?.value || 'Наша комната').trim() || 'Наша комната';
     const title = $('#roomName');
     if (title) title.textContent = roomName;
@@ -101,3 +104,5 @@ document.querySelector('#chatForm')?.addEventListener('submit', () => { const in
 const signalInput = document.querySelector('#signalUrlInput'); if (signalInput) signalInput.value = (localStorage.getItem('together-signal-url') || '').replace(/^wss?:\/\//, '').replace(/:5177$/, '') || '127.0.0.1'; document.querySelector('#saveSignalBtn')?.addEventListener('click', () => { const value = signalInput?.value.trim(); if (!value) return; localStorage.setItem('together-signal-url', normalizeSignal(value)); toast('Адрес сохранён. Перезапустите Together'); });
 
 document.querySelector('#copyInviteBtn')?.addEventListener('click', async () => { const code = (document.querySelector('#roomCodeLabel')?.textContent || '').replace(/-/g, '').trim(); if (!code || code.includes('—')) return; const invite = `TOGETHER|${peer.signalUrl}|${code}`; try { await navigator.clipboard.writeText(invite); toast('Приглашение скопировано'); } catch { toast(invite); } });
+
+

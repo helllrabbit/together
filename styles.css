@@ -8,3 +8,22 @@
 
 .server-setting{align-items:flex-end!important;gap:14px}.server-setting>span{flex:1}.server-setting small{display:block;color:var(--muted);font-size:10px;line-height:1.4;margin-top:5px}.server-setting input{display:block;width:100%;height:35px;margin-top:9px;padding:0 9px;background:rgba(8,10,17,.35);border:1px solid var(--border);border-radius:8px;accent-color:auto}
 
+
+/* Together motion polish */
+@keyframes ambientPulse{0%,100%{opacity:.6;transform:scale(1)}50%{opacity:1;transform:scale(1.04)}}
+@keyframes shimmer{0%{background-position:200% 0}100%{background-position:-200% 0}}
+@keyframes floatIn{from{opacity:0;transform:translateY(12px) scale(.985)}to{opacity:1;transform:translateY(0) scale(1)}}
+@keyframes glow{0%,100%{box-shadow:0 0 0 rgba(150,110,255,0)}50%{box-shadow:0 0 28px rgba(150,110,255,.22)}}
+.app-shell{animation:floatIn .55s cubic-bezier(.2,.75,.25,1) both}
+.view.active-view{animation:floatIn .32s cubic-bezier(.2,.75,.25,1) both}
+.hero-heart{animation:float 4s ease-in-out infinite,ambientPulse 5s ease-in-out infinite}
+.create-card,.join-card,.recent-card,.participants-card,.chat-card{transition:transform .22s ease,box-shadow .22s ease,border-color .22s ease}
+.create-card:hover,.join-card:hover,.recent-card:hover,.participants-card:hover,.chat-card:hover{transform:translateY(-3px);border-color:rgba(178,151,255,.35);box-shadow:0 18px 42px rgba(4,7,18,.28)}
+.primary-button,.control-primary,.control-secondary,.danger-outline,.room-code,.invite-button{transition:transform .18s ease,filter .18s ease,box-shadow .18s ease}
+.primary-button:hover,.control-primary:hover,.invite-button:hover{transform:translateY(-2px);filter:brightness(1.08);box-shadow:0 10px 24px rgba(132,94,230,.26)}
+.primary-button:active,.control-primary:active,.control-secondary:active,.invite-button:active{transform:translateY(0) scale(.98)}
+.create-card .card-icon{animation:glow 3.2s ease-in-out infinite}
+.connection-dot,.status-dot,.online-dot{animation:ambientPulse 2.2s ease-in-out infinite}
+.live-pill{animation:glow 2.4s ease-in-out infinite}
+.stage.live{border-color:rgba(151,112,242,.55);box-shadow:0 0 0 1px rgba(151,112,242,.16),0 20px 60px rgba(91,55,166,.2)}
+.join-row input:focus,.chat-input input:focus,.modal-label input:focus,.server-setting input:focus{box-shadow:0 0 0 3px rgba(150,113,244,.15);transition:box-shadow .2s ease}
